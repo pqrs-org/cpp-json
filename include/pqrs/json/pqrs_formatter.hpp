@@ -65,7 +65,7 @@ struct options {
   std::optional<int> indent_size;
   // Only string values may be repaired. Object keys must be valid UTF-8
   // because repairing them can cause distinct keys to serialize identically.
-  std::optional<nlohmann::json::error_handler_t> error_handler;
+  std::optional<nlohmann::json::error_handler_t> string_value_error_handler;
   std::unordered_set<std::string> force_multi_line_array_object_keys;
 };
 
@@ -275,7 +275,7 @@ inline void format(std::ostringstream& ss,
     ss << json.dump(0,
                     ' ',
                     false,
-                    options.error_handler.value_or(nlohmann::json::error_handler_t::strict));
+                    options.string_value_error_handler.value_or(nlohmann::json::error_handler_t::strict));
   }
 }
 

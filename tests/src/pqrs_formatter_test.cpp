@@ -109,10 +109,10 @@ void run_pqrs_formatter_test() {
     using error_handler = nlohmann::json::error_handler_t;
     for (const auto handler : {error_handler::ignore, error_handler::replace}) {
       expect(throws<nlohmann::json::type_error>([&] {
-        (void)pqrs::json::pqrs_formatter::format(single_line, {.error_handler = handler});
+        (void)pqrs::json::pqrs_formatter::format(single_line, {.string_value_error_handler = handler});
       }));
       expect(throws<nlohmann::json::type_error>([&] {
-        (void)pqrs::json::pqrs_formatter::format(multi_line, {.error_handler = handler});
+        (void)pqrs::json::pqrs_formatter::format(multi_line, {.string_value_error_handler = handler});
       }));
     }
   };
@@ -177,7 +177,7 @@ void run_pqrs_formatter_test() {
     })) << "expected exception is not thrown";
 
     std::string expected = R"({ "string": "helloworld" })";
-    auto actual = pqrs::json::pqrs_formatter::format(json, {.error_handler = nlohmann::json::error_handler_t::ignore});
+    auto actual = pqrs::json::pqrs_formatter::format(json, {.string_value_error_handler = nlohmann::json::error_handler_t::ignore});
     expect(expected == actual);
   };
 }
