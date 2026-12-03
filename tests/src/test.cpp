@@ -1,4 +1,7 @@
 #include <boost/ut.hpp>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <pqrs/json.hpp>
 
 void run_pqrs_formatter_test();
@@ -42,6 +45,35 @@ int main() {
     }));
     expect(throws<pqrs::json::unmarshal_error>([] {
       (void)pqrs::json::get_checked_integer<int>(nlohmann::json(true), "value");
+    }));
+  };
+
+  "checked integer conversion handles 64-bit floating-point bounds"_test = [] {
+    constexpr double signed_upper = 0x1p63;
+    constexpr double unsigned_upper = 0x1p64;
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+
+    expect(pqrs::json::get_checked_integer<int64_t>(nlohmann::json(-signed_upper), "value") ==
+           std::numeric_limits<int64_t>::min());
+    expect(pqrs::json::get_checked_integer<int64_t>(nlohmann::json(std::nextafter(signed_upper, 0.0)), "value") ==
+           std::numeric_limits<int64_t>::max() - 1023);
+    expect(pqrs::json::get_checked_integer<uint64_t>(nlohmann::json(std::nextafter(unsigned_upper, 0.0)), "value") ==
+           std::numeric_limits<uint64_t>::max() - 2047);
+
+    expect(throws<pqrs::json::unmarshal_error>([&] {
+      (void)pqrs::json::get_checked_integer<int64_t>(nlohmann::json(signed_upper), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([&] {
+      (void)pqrs::json::get_checked_integer<int64_t>(nlohmann::json(std::nextafter(-signed_upper, -infinity)), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([&] {
+      (void)pqrs::json::get_checked_integer<uint64_t>(nlohmann::json(unsigned_upper), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<uint64_t>(nlohmann::json(std::numeric_limits<double>::quiet_NaN()), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([&] {
+      (void)pqrs::json::get_checked_integer<uint64_t>(nlohmann::json(infinity), "value");
     }));
   };
 

@@ -63,6 +63,8 @@ namespace pqrs::json::pqrs_formatter {
 
 struct options {
   std::optional<int> indent_size;
+  // Only string values may be repaired. Object keys must be valid UTF-8
+  // because repairing them can cause distinct keys to serialize identically.
   std::optional<nlohmann::json::error_handler_t> error_handler;
   std::unordered_set<std::string> force_multi_line_array_object_keys;
 };
@@ -164,7 +166,8 @@ inline void format(std::ostringstream& ss,
 
         ss << "{ ";
 
-        ss << T(json.begin().key()).dump(-1, ' ', false, options.error_handler.value_or(nlohmann::json::error_handler_t::strict)) << ": ";
+        // Write the object key in strict mode to avoid collisions after UTF-8 repair.
+        ss << T(json.begin().key()).dump() << ": ";
 
         format(ss,
                json.begin().value(),
@@ -193,7 +196,8 @@ inline void format(std::ostringstream& ss,
                options,
                indent_level + 1);
 
-        ss << T(k).dump(-1, ' ', false, options.error_handler.value_or(nlohmann::json::error_handler_t::strict)) << ": ";
+        // Write the object key in strict mode to avoid collisions after UTF-8 repair.
+        ss << T(k).dump() << ": ";
 
         format(ss,
                v,
@@ -282,6 +286,8 @@ template <typename T>
                                         const options& options) {
   impl::check_depth(json, 128);
   std::ostringstream ss;
+  // A write failure must not return partial JSON to the caller.
+  ss.exceptions(std::ios_base::badbit | std::ios_base::failbit);
   impl::format(ss, json, options, nullptr, 0);
   return std::move(ss).str();
 }

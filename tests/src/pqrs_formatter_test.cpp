@@ -101,6 +101,22 @@ void run_pqrs_formatter_test() {
     expect(nlohmann::json::parse(pqrs::json::pqrs_formatter::format(multi_line, {})) == multi_line);
   };
 
+  "formatter rejects invalid UTF-8 in object keys"_test = [] {
+    const std::string invalid_key = "key\xff";
+    const nlohmann::json single_line = {{invalid_key, 1}};
+    const nlohmann::json multi_line = {{"key", 1}, {invalid_key, 2}};
+
+    using error_handler = nlohmann::json::error_handler_t;
+    for (const auto handler : {error_handler::ignore, error_handler::replace}) {
+      expect(throws<nlohmann::json::type_error>([&] {
+        (void)pqrs::json::pqrs_formatter::format(single_line, {.error_handler = handler});
+      }));
+      expect(throws<nlohmann::json::type_error>([&] {
+        (void)pqrs::json::pqrs_formatter::format(multi_line, {.error_handler = handler});
+      }));
+    }
+  };
+
   "formatter depth limit includes the root"_test = [] {
     nlohmann::json json = nullptr;
     for (size_t depth = 1; depth < 128; ++depth) {
