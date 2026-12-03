@@ -4,10 +4,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See https://www.boost.org/LICENSE_1_0.txt)
 
-#include <iomanip>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace pqrs::json::pqrs_formatter {
@@ -68,6 +68,21 @@ struct options {
 
 namespace impl {
 
+// Bound the width of each indentation so large documents can still be formatted.
+inline constexpr int max_indentation_width = 1024;
+
+template <typename T>
+inline void check_depth(const T& json, size_t remaining) {
+  if (remaining == 0) {
+    throw std::length_error("JSON formatting depth exceeded");
+  }
+  if (json.is_structured()) {
+    for (const auto& child : json) {
+      check_depth(child, remaining - 1);
+    }
+  }
+}
+
 template <typename T>
 [[nodiscard]] inline bool multi_line(const T& json,
                                      const options& options,
@@ -117,7 +132,16 @@ template <typename T>
 inline void indent(std::ostringstream& ss,
                    const options& options,
                    int indent_level) {
-  for (int i = 0; i < options.indent_size.value_or(4) * indent_level; ++i) {
+  const auto indent_size = options.indent_size.value_or(4);
+  if (indent_size <= 0 || indent_level <= 0) {
+    return;
+  }
+  if (indent_size > max_indentation_width / indent_level) {
+    throw std::length_error("JSON formatting indentation width exceeded");
+  }
+
+  const auto width = indent_size * indent_level;
+  for (int i = 0; i < width; ++i) {
     ss << ' ';
   }
 }
@@ -141,7 +165,7 @@ inline void format(std::ostringstream& ss,
 
         ss << "{ ";
 
-        ss << std::quoted(json.begin().key()) << ": ";
+        ss << T(json.begin().key()).dump(-1, ' ', false, options.error_handler.value_or(nlohmann::json::error_handler_t::strict)) << ": ";
 
         format(ss,
                json.begin().value(),
@@ -170,7 +194,8 @@ inline void format(std::ostringstream& ss,
                options,
                indent_level + 1);
 
-        ss << std::quoted(k) << ": ";
+        ss << T(k).dump(-1, ' ', false, options.error_handler.value_or(nlohmann::json::error_handler_t::strict)) << ": ";
+
         format(ss,
                v,
                options,
@@ -256,6 +281,7 @@ inline void format(std::ostringstream& ss,
 template <typename T>
 [[nodiscard]] inline std::string format(const T& json,
                                         const options& options) {
+  impl::check_depth(json, 128);
   std::ostringstream ss;
   impl::format(ss, json, options, std::nullopt, 0);
   return ss.str();

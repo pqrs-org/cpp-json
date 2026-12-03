@@ -82,6 +82,73 @@ int main() {
     }
   };
 
+  "find checks integer ranges and preserves numeric truncation"_test = [] {
+    const nlohmann::json json = {
+        {"fraction", 5.2},
+        {"negative", -1},
+        {"too_large", 256},
+        {"flag", true},
+    };
+
+    expect(pqrs::json::find<int>(json, "fraction") == 5);
+    expect(pqrs::json::find<unsigned int>(json, "fraction") == 5U);
+    expect(pqrs::json::find<unsigned int>(json, "negative") == std::nullopt);
+    expect(pqrs::json::find<uint8_t>(json, "too_large") == std::nullopt);
+    expect(pqrs::json::find<int>(json, "flag") == 1);
+    expect(pqrs::json::find<bool>(json, "flag") == true);
+  };
+
+  "checked integer conversion supports character types"_test = [] {
+    expect(pqrs::json::get_checked_integer<char16_t>(nlohmann::json(42), "value") == u'*');
+    expect(pqrs::json::get_checked_integer<char16_t>(nlohmann::json(12.5), "value") == char16_t{12});
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<char16_t>(nlohmann::json(-1), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<char16_t>(nlohmann::json(65536), "value");
+    }));
+  };
+
+  "diagnostic byte budget combines keys strings and binary data"_test = [] {
+    constexpr size_t byte_limit = 1024 * 1024;
+    nlohmann::json json = {
+        {"binary", nlohmann::json::binary({1, 2, 3})},
+        {"text", std::string(byte_limit - 6 - 4 - 3, 'x')},
+    };
+    auto preview = pqrs::json::dump_for_error_message(json);
+    expect(preview.starts_with("{\"binary\""));
+    expect(preview.ends_with("..."));
+    expect(preview.size() == 256U);
+
+    json["text"].get_ref<std::string&>().push_back('x');
+    expect(pqrs::json::dump_for_error_message(json) == std::string("object (value omitted)"));
+  };
+
+  "diagnostic value budget includes the root"_test = [] {
+    auto json = nlohmann::json::array();
+    for (size_t index = 0; index < 1023; ++index) {
+      json.push_back(nullptr);
+    }
+    expect(pqrs::json::dump_for_error_message(json).starts_with("[null"));
+
+    json.push_back(nullptr);
+    expect(pqrs::json::dump_for_error_message(json) == std::string("array (value omitted)"));
+  };
+
+  "diagnostic depth budget includes the root"_test = [] {
+    nlohmann::json json = nullptr;
+    for (size_t depth = 1; depth < 64; ++depth) {
+      auto parent = nlohmann::json::array();
+      parent.push_back(std::move(json));
+      json = std::move(parent);
+    }
+    expect(pqrs::json::dump_for_error_message(json).starts_with("[["));
+
+    auto parent = nlohmann::json::array();
+    parent.push_back(std::move(json));
+    expect(pqrs::json::dump_for_error_message(parent) == std::string("array (value omitted)"));
+  };
+
   "requires_array"_test = [] {
     auto json = nlohmann::json::array();
     pqrs::json::requires_array(json, "`json`");

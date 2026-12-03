@@ -1,4 +1,5 @@
 #include <boost/ut.hpp>
+#include <limits>
 #include <pqrs/json.hpp>
 
 void run_pqrs_formatter_test() {
@@ -89,6 +90,65 @@ void run_pqrs_formatter_test() {
     expect(json_string == actual);
 
     expect(json == nlohmann::ordered_json::parse(actual));
+  };
+
+  "object keys containing control characters round-trip"_test = [] {
+    const std::string key = "line\nbreak\twith a tab";
+    const nlohmann::json single_line = {{key, 1}};
+    const nlohmann::json multi_line = {{key, 1}, {"another key", 2}};
+
+    expect(nlohmann::json::parse(pqrs::json::pqrs_formatter::format(single_line, {})) == single_line);
+    expect(nlohmann::json::parse(pqrs::json::pqrs_formatter::format(multi_line, {})) == multi_line);
+  };
+
+  "formatter depth limit includes the root"_test = [] {
+    nlohmann::json json = nullptr;
+    for (size_t depth = 1; depth < 128; ++depth) {
+      auto parent = nlohmann::json::array();
+      parent.push_back(std::move(json));
+      json = std::move(parent);
+    }
+    expect(nlohmann::json::parse(pqrs::json::pqrs_formatter::format(json, {})) == json);
+
+    auto parent = nlohmann::json::array();
+    parent.push_back(std::move(json));
+    expect(throws<std::length_error>([&] {
+      (void)pqrs::json::pqrs_formatter::format(parent, {});
+    }));
+  };
+
+  "formatter limits indentation width per line"_test = [] {
+    const nlohmann::json json = {{"outer", {{"first", 1}, {"second", 2}}}};
+
+    const auto actual = pqrs::json::pqrs_formatter::format(json, {.indent_size = 512});
+    expect(nlohmann::json::parse(actual) == json);
+    expect(throws<std::length_error>([&] {
+      (void)pqrs::json::pqrs_formatter::format(json, {.indent_size = 513});
+    }));
+  };
+
+  "formatter supports large configurations with ordinary indentation"_test = [] {
+    using json_type = nlohmann::ordered_json;
+    // Every bundle identifier adds 16 indentation bytes.
+    json_type bundle_identifiers = json_type::array_t(65537, "com.example.app");
+    const json_type json = {
+        {"profiles", json_type::array({{{"bundle_identifiers", std::move(bundle_identifiers)}}})},
+    };
+    const auto actual = pqrs::json::pqrs_formatter::format(
+        json,
+        {.indent_size = 4, .force_multi_line_array_object_keys = {"bundle_identifiers"}});
+
+    expect(json_type::parse(actual) == json);
+  };
+
+  "formatter handles extreme indentation sizes"_test = [] {
+    const nlohmann::json json = {{"first", 1}, {"second", 2}};
+
+    expect(pqrs::json::pqrs_formatter::format(json, {.indent_size = std::numeric_limits<int>::min()}) ==
+           pqrs::json::pqrs_formatter::format(json, {.indent_size = 0}));
+    expect(throws<std::length_error>([&] {
+      (void)pqrs::json::pqrs_formatter::format(json, {.indent_size = std::numeric_limits<int>::max() / 2});
+    }));
   };
 
   "corrupted_string"_test = [] {
