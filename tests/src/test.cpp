@@ -56,6 +56,26 @@ int main() {
     }));
   };
 
+  "diagnostics preserve ordered JSON keys"_test = [] {
+    const nlohmann::ordered_json json = {{"second", 2}, {"first", 1}};
+    const std::string preview = R"({"second":2,"first":1})";
+    expect(pqrs::json::dump_for_error_message(json) == preview);
+
+    try {
+      pqrs::json::requires_array(json, "value");
+      expect(false) << "expected an unmarshal_error";
+    } catch (const pqrs::json::unmarshal_error& e) {
+      expect(std::string(e.what()) == "value must be array, but is `" + preview + "`");
+    }
+
+    expect(pqrs::json::get_checked_integer<int>(nlohmann::ordered_json(5.2), "value") == 5);
+  };
+
+  "diagnostic byte budget applies to ordered JSON"_test = [] {
+    const nlohmann::ordered_json json = {{"value", std::string(1024 * 1024, 'x')}};
+    expect(pqrs::json::dump_for_error_message(json) == std::string("object (value omitted)"));
+  };
+
   "diagnostic byte budget combines keys strings and binary data"_test = [] {
     constexpr size_t byte_limit = 1024 * 1024;
     nlohmann::json json = {

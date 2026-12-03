@@ -9,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 
 namespace pqrs::json::pqrs_formatter {
 
@@ -86,7 +87,7 @@ inline void check_depth(const T& json, size_t remaining) {
 template <typename T>
 [[nodiscard]] inline bool multi_line(const T& json,
                                      const options& options,
-                                     std::optional<std::string> parent_object_key) {
+                                     const typename T::string_t* parent_object_key) {
   if (json.is_object()) {
     if (json.empty()) {
       return false;
@@ -95,7 +96,7 @@ template <typename T>
     if (json.size() == 1) {
       return multi_line(json.begin().value(),
                         options,
-                        json.begin().key());
+                        &json.begin().key());
     }
 
     if (json.size() > 1) {
@@ -103,10 +104,8 @@ template <typename T>
     }
 
   } else if (json.is_array()) {
-    if (auto key = parent_object_key) {
-      if (options.force_multi_line_array_object_keys.contains(*key)) {
-        return true;
-      }
+    if (parent_object_key && options.force_multi_line_array_object_keys.contains(*parent_object_key)) {
+      return true;
     }
 
     if (json.empty()) {
@@ -116,7 +115,7 @@ template <typename T>
     if (json.size() == 1) {
       return multi_line(json[0],
                         options,
-                        std::nullopt);
+                        nullptr);
     }
 
     for (const auto& j : json) {
@@ -150,7 +149,7 @@ template <typename T>
 inline void format(std::ostringstream& ss,
                    const T& json,
                    const options& options,
-                   std::optional<std::string> parent_object_key,
+                   const typename T::string_t* parent_object_key,
                    int indent_level) {
   if (json.is_object()) {
     if (!multi_line(json, options, parent_object_key)) {
@@ -170,7 +169,7 @@ inline void format(std::ostringstream& ss,
         format(ss,
                json.begin().value(),
                options,
-               json.begin().key(),
+               &json.begin().key(),
                indent_level + 1);
 
         ss << " }";
@@ -199,7 +198,7 @@ inline void format(std::ostringstream& ss,
         format(ss,
                v,
                options,
-               k,
+               &k,
                indent_level + 1);
       }
 
@@ -229,7 +228,7 @@ inline void format(std::ostringstream& ss,
         format(ss,
                v,
                options,
-               std::nullopt,
+               nullptr,
                indent_level + 1);
       }
 
@@ -256,7 +255,7 @@ inline void format(std::ostringstream& ss,
         format(ss,
                v,
                options,
-               std::nullopt,
+               nullptr,
                indent_level + 1);
       }
 
@@ -283,8 +282,8 @@ template <typename T>
                                         const options& options) {
   impl::check_depth(json, 128);
   std::ostringstream ss;
-  impl::format(ss, json, options, std::nullopt, 0);
-  return ss.str();
+  impl::format(ss, json, options, nullptr, 0);
+  return std::move(ss).str();
 }
 
 } // namespace pqrs::json::pqrs_formatter

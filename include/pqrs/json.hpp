@@ -10,6 +10,7 @@
 #include "json/pqrs_formatter.hpp"
 #include "json/unmarshal_error.hpp"
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -18,12 +19,20 @@
 #include <utility>
 
 namespace pqrs::json {
+namespace impl {
+
+template <typename Json>
+concept supported_json = std::same_as<Json, nlohmann::json> || std::same_as<Json, nlohmann::ordered_json>;
+
+} // namespace impl
 
 //
 // type checks
 //
 
-[[nodiscard]] inline std::string dump_for_error_message(const nlohmann::json& json) {
+// Inspect the original JSON type so ordered_json stays within the budget before copying anything.
+template <impl::supported_json Json>
+[[nodiscard]] inline std::string dump_for_error_message(const Json& json) {
   // Count JSON values separately from the bytes in keys, strings, and binary
   // data. Bound the nesting depth independently before calling dump.
   size_t values_left = 1024;
@@ -39,17 +48,17 @@ namespace pqrs::json {
   };
 
   // Count the current value, including containers. Depth is per branch.
-  const auto fits = [&](auto&& visit, const nlohmann::json& value, size_t depth_left) -> bool {
+  const auto fits = [&](auto&& visit, const Json& value, size_t depth_left) -> bool {
     if (values_left == 0 || depth_left == 0) {
       return false;
     }
     --values_left;
 
     // Charge leaf payloads by their stored byte length.
-    if (auto string = value.get_ptr<const nlohmann::json::string_t*>()) {
+    if (auto string = value.template get_ptr<const typename Json::string_t*>()) {
       return consume_bytes(string->size());
     }
-    if (auto binary = value.get_ptr<const nlohmann::json::binary_t*>()) {
+    if (auto binary = value.template get_ptr<const typename Json::binary_t*>()) {
       return consume_bytes(binary->size());
     }
 
@@ -73,10 +82,15 @@ namespace pqrs::json {
     return std::string(json.type_name()) + " (value omitted)";
   }
 
-  return string::truncate(json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), 256);
+  return string::truncate(json.dump(-1, ' ', false, Json::error_handler_t::replace), 256);
 }
 
-inline void requires_array(const nlohmann::json& json, const std::string& error_message_name) {
+[[nodiscard]] inline std::string dump_for_error_message(const nlohmann::json& json) {
+  return dump_for_error_message<nlohmann::json>(json);
+}
+
+template <impl::supported_json Json>
+inline void requires_array(const Json& json, const std::string& error_message_name) {
   using namespace std::string_literals;
 
   if (!json.is_array()) {
@@ -84,7 +98,12 @@ inline void requires_array(const nlohmann::json& json, const std::string& error_
   }
 }
 
-inline void requires_boolean(const nlohmann::json& json, const std::string& error_message_name) {
+inline void requires_array(const nlohmann::json& json, const std::string& error_message_name) {
+  requires_array<nlohmann::json>(json, error_message_name);
+}
+
+template <impl::supported_json Json>
+inline void requires_boolean(const Json& json, const std::string& error_message_name) {
   using namespace std::string_literals;
 
   if (!json.is_boolean()) {
@@ -92,7 +111,12 @@ inline void requires_boolean(const nlohmann::json& json, const std::string& erro
   }
 }
 
-inline void requires_number(const nlohmann::json& json, const std::string& error_message_name) {
+inline void requires_boolean(const nlohmann::json& json, const std::string& error_message_name) {
+  requires_boolean<nlohmann::json>(json, error_message_name);
+}
+
+template <impl::supported_json Json>
+inline void requires_number(const Json& json, const std::string& error_message_name) {
   using namespace std::string_literals;
 
   if (!json.is_number()) {
@@ -100,14 +124,18 @@ inline void requires_number(const nlohmann::json& json, const std::string& error
   }
 }
 
+inline void requires_number(const nlohmann::json& json, const std::string& error_message_name) {
+  requires_number<nlohmann::json>(json, error_message_name);
+}
+
 // nlohmann::json::get<T>() can throw on a type mismatch, but it casts numbers
 // without checking the target range. For example, converting -1 to unsigned
 // wraps, and converting an out-of-range float to an integer is undefined.
 // Require a JSON number and throw unmarshal_error on a type or range error.
 // Floating-point values are truncated toward zero before the range check (5.2 -> 5).
-template <typename T>
+template <typename T, impl::supported_json Json>
   requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
-[[nodiscard]] inline T get_checked_integer(const nlohmann::json& json, const std::string& error_message_name) {
+[[nodiscard]] inline T get_checked_integer(const Json& json, const std::string& error_message_name) {
   requires_number(json, error_message_name);
 
   // Compare against signed or unsigned integer bounds even when T is a
@@ -119,15 +147,15 @@ template <typename T>
     return !std::cmp_less(value, minimum) && !std::cmp_greater(value, maximum);
   };
 
-  if (auto value = json.get_ptr<const nlohmann::json::number_unsigned_t*>()) {
+  if (auto value = json.template get_ptr<const typename Json::number_unsigned_t*>()) {
     if (in_range(*value)) {
       return static_cast<T>(*value);
     }
-  } else if (auto value = json.get_ptr<const nlohmann::json::number_integer_t*>()) {
+  } else if (auto value = json.template get_ptr<const typename Json::number_integer_t*>()) {
     if (in_range(*value)) {
       return static_cast<T>(*value);
     }
-  } else if (auto value = json.get_ptr<const nlohmann::json::number_float_t*>()) {
+  } else if (auto value = json.template get_ptr<const typename Json::number_float_t*>()) {
     // Compare with the exact exclusive upper bound. Converting INT64_MAX
     // or UINT64_MAX to double rounds to a value outside the integer range.
     const auto upper = std::ldexp(1.0, std::numeric_limits<T>::digits);
@@ -141,7 +169,14 @@ template <typename T>
   throw unmarshal_error(error_message_name + " must be an integer in range");
 }
 
-inline void requires_object(const nlohmann::json& json, const std::string& error_message_name) {
+template <typename T>
+  requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+[[nodiscard]] inline T get_checked_integer(const nlohmann::json& json, const std::string& error_message_name) {
+  return get_checked_integer<T, nlohmann::json>(json, error_message_name);
+}
+
+template <impl::supported_json Json>
+inline void requires_object(const Json& json, const std::string& error_message_name) {
   using namespace std::string_literals;
 
   if (!json.is_object()) {
@@ -149,11 +184,20 @@ inline void requires_object(const nlohmann::json& json, const std::string& error
   }
 }
 
-inline void requires_string(const nlohmann::json& json, const std::string& error_message_name) {
+inline void requires_object(const nlohmann::json& json, const std::string& error_message_name) {
+  requires_object<nlohmann::json>(json, error_message_name);
+}
+
+template <impl::supported_json Json>
+inline void requires_string(const Json& json, const std::string& error_message_name) {
   using namespace std::string_literals;
 
   if (!json.is_string()) {
     throw unmarshal_error(error_message_name + " must be string, but is `"s + dump_for_error_message(json) + "`"s);
   }
+}
+
+inline void requires_string(const nlohmann::json& json, const std::string& error_message_name) {
+  requires_string<nlohmann::json>(json, error_message_name);
 }
 } // namespace pqrs::json
