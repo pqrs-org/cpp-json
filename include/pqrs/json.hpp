@@ -14,52 +14,11 @@
 #include <cstdint>
 #include <limits>
 #include <nlohmann/json.hpp>
-#include <optional>
 #include <pqrs/string.hpp>
 #include <type_traits>
 #include <utility>
 
 namespace pqrs::json {
-[[nodiscard]] inline std::optional<nlohmann::json::const_iterator> find_array(const nlohmann::json& json,
-                                                                              const std::string& key) {
-  auto it = json.find(key);
-  if (it != std::end(json)) {
-    if (it->is_array()) {
-      return it;
-    }
-  }
-  return std::nullopt;
-}
-
-[[nodiscard]] inline std::optional<nlohmann::json::const_iterator> find_object(const nlohmann::json& json,
-                                                                               const std::string& key) {
-  auto it = json.find(key);
-  if (it != std::end(json)) {
-    if (it->is_object()) {
-      return it;
-    }
-  }
-  return std::nullopt;
-}
-
-[[nodiscard]] inline std::optional<nlohmann::json::const_iterator> find_json(const nlohmann::json& json,
-                                                                             const std::string& key) {
-  auto it = json.find(key);
-  if (it != std::end(json)) {
-    return it;
-  }
-  return std::nullopt;
-}
-
-[[nodiscard]] inline nlohmann::json find_copy(const nlohmann::json& json,
-                                              const std::string& key,
-                                              const nlohmann::json& fallback_value) {
-  auto it = json.find(key);
-  if (it != std::end(json)) {
-    return it.value();
-  }
-  return fallback_value;
-}
 
 //
 // type checks
@@ -197,25 +156,5 @@ inline void requires_string(const nlohmann::json& json, const std::string& error
   if (!json.is_string()) {
     throw unmarshal_error(error_message_name + " must be string, but is `"s + dump_for_error_message(json) + "`"s);
   }
-}
-
-template <typename T>
-[[nodiscard]] inline std::optional<T> find(const nlohmann::json& json,
-                                           const std::string& key) {
-  auto it = json.find(key);
-  if (it != std::end(json)) {
-    try {
-      const auto& value = it.value();
-      if constexpr (std::is_integral_v<T> && !std::is_same_v<std::remove_cv_t<T>, bool>) {
-        if (value.is_number()) {
-          return get_checked_integer<std::remove_cv_t<T>>(value, key);
-        }
-      }
-      return value.get<T>();
-    } catch (const std::exception&) {
-    }
-  }
-
-  return std::nullopt;
 }
 } // namespace pqrs::json

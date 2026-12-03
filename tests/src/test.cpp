@@ -9,57 +9,6 @@ int main() {
 
   run_pqrs_formatter_test();
 
-  "find"_test = [] {
-    nlohmann::json json;
-    json["number"] = 123;
-    json["string"] = "abc";
-    json["array"] = nlohmann::json::array();
-    json["array"].push_back(1);
-    json["array"].push_back(2);
-    json["array"].push_back(3);
-    json["object"] = nlohmann::json::object();
-    json["object"]["a"] = 1;
-    json["object"]["b"] = 2;
-    json["object"]["c"] = 3;
-
-    expect(pqrs::json::find<int>(json, "number") == 123);
-    expect(pqrs::json::find<int>(json, "dummy") == std::nullopt);
-    expect(pqrs::json::find<int>(json, "string") == std::nullopt);
-    expect(pqrs::json::find<int>(json, "array") == std::nullopt);
-    expect(pqrs::json::find<int>(json, "object") == std::nullopt);
-    expect(pqrs::json::find<int>(nlohmann::json(), "key") == std::nullopt);
-
-    expect(pqrs::json::find<std::string>(json, "number") == std::nullopt);
-    expect(pqrs::json::find<std::string>(json, "dummy") == std::nullopt);
-    expect(pqrs::json::find<std::string>(json, "string") == std::string("abc"));
-    expect(pqrs::json::find<std::string>(json, "array") == std::nullopt);
-    expect(pqrs::json::find<std::string>(json, "object") == std::nullopt);
-
-    expect(pqrs::json::find_array(json, "number") == std::nullopt);
-    expect(pqrs::json::find_array(json, "dummy") == std::nullopt);
-    expect(pqrs::json::find_array(json, "string") == std::nullopt);
-    expect(pqrs::json::find_array(json, "array") != std::nullopt);
-    expect(pqrs::json::find_array(json, "array")->value().dump() == json["array"].dump());
-    expect(pqrs::json::find_array(json, "object") == std::nullopt);
-
-    expect(pqrs::json::find_object(json, "number") == std::nullopt);
-    expect(pqrs::json::find_object(json, "dummy") == std::nullopt);
-    expect(pqrs::json::find_object(json, "string") == std::nullopt);
-    expect(pqrs::json::find_object(json, "array") == std::nullopt);
-    expect(pqrs::json::find_object(json, "object") != std::nullopt);
-    expect(pqrs::json::find_object(json, "object")->value().dump() == json["object"].dump());
-
-    expect(pqrs::json::find_json(json, "number") != std::nullopt);
-    expect(pqrs::json::find_json(json, "number")->value() == nlohmann::json(123));
-    expect(pqrs::json::find_json(json, "dummy") == std::nullopt);
-
-    expect(pqrs::json::find_copy(json, "number", nlohmann::json("fallback_value")) == nlohmann::json(123));
-    expect(pqrs::json::find_copy(json, "string", nlohmann::json("fallback_value")) == nlohmann::json("abc"));
-    expect(pqrs::json::find_copy(json, "array", nlohmann::json("fallback_value")) == json["array"]);
-    expect(pqrs::json::find_copy(json, "object", nlohmann::json("fallback_value")) == json["object"]);
-    expect(pqrs::json::find_copy(json, "unknown", nlohmann::json("fallback_value")) == nlohmann::json("fallback_value"));
-  };
-
   "marshal_error"_test = [] {
     try {
       throw pqrs::json::marshal_error("hello world");
@@ -82,20 +31,18 @@ int main() {
     }
   };
 
-  "find checks integer ranges and preserves numeric truncation"_test = [] {
-    const nlohmann::json json = {
-        {"fraction", 5.2},
-        {"negative", -1},
-        {"too_large", 256},
-        {"flag", true},
-    };
-
-    expect(pqrs::json::find<int>(json, "fraction") == 5);
-    expect(pqrs::json::find<unsigned int>(json, "fraction") == 5U);
-    expect(pqrs::json::find<unsigned int>(json, "negative") == std::nullopt);
-    expect(pqrs::json::find<uint8_t>(json, "too_large") == std::nullopt);
-    expect(pqrs::json::find<int>(json, "flag") == 1);
-    expect(pqrs::json::find<bool>(json, "flag") == true);
+  "checked integer conversion checks range after truncation"_test = [] {
+    expect(pqrs::json::get_checked_integer<int>(nlohmann::json(5.2), "value") == 5);
+    expect(pqrs::json::get_checked_integer<unsigned int>(nlohmann::json(5.2), "value") == 5U);
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<unsigned int>(nlohmann::json(-1), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<uint8_t>(nlohmann::json(256), "value");
+    }));
+    expect(throws<pqrs::json::unmarshal_error>([] {
+      (void)pqrs::json::get_checked_integer<int>(nlohmann::json(true), "value");
+    }));
   };
 
   "checked integer conversion supports character types"_test = [] {
